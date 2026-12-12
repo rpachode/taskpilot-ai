@@ -1,26 +1,36 @@
+import os
 import io
 import json
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, status, Query
+from dotenv import load_dotenv
+from fastapi import FastAPI, Depends, HTTPException, status, Query, Header, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from docx import Document as DocxDocument
 
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
+
 from app.database import engine, Base, get_db
-from app.models import User, Document, Task, MOM
+from app.models import User, Document, Task, MOM, InboxItem
 from app.schemas import (
     UserRegister, UserLogin, UserOut, TokenResponse,
     TextAnalyzeRequest, ExtractionResponse, SummaryResponse, MOMResponse,
-    TaskCreate, TaskUpdate, TaskOut, AskRequest
+    UnifiedAnalysisResponse, TaskCreate, TaskUpdate, TaskOut, AskRequest,
+    WebhookIngestRequest, InboxItemOut
 )
 from app.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, get_admin_user
 )
-from app.ai_service import analyze_and_extract, summarize_text, generate_mom
+from app.ai_service import (
+    analyze_unified_inbox, analyze_and_extract, summarize_text, generate_mom,
+    is_real_gemini_enabled, MODEL_NAME
+)
 from app.rag_service import answer_with_rag
 
 Base.metadata.create_all(bind=engine)
@@ -28,7 +38,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title="TaskPilot AI",
     description="From scattered conversations to organized action.",
-    version="1.0.0"
+    version="2.0.0"
 )
 
 app.add_middleware(
@@ -42,6 +52,18 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+@app.on_event("startup")
+def log_startup_ai_status():
+    if is_real_gemini_enabled():
+        print(f"==========================================")
+        print(f"  TaskPilot AI Startup -> Gemini: REAL MODE ({MODEL_NAME})")
+        print(f"==========================================")
+    else:
+        print(f"==========================================")
+        print(f"  TaskPilot AI Startup -> DEMO MODE (No GEMINI_API_KEY found in .env)")
+        print(f"==========================================")
+
+
 @app.get("/")
 def serve_frontend():
     return FileResponse("static/index.html")
@@ -49,7 +71,54 @@ def serve_frontend():
 
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok", "app": "TaskPilot AI"}
+    real_ai = is_real_gemini_enabled()
+    return {
+        "status": "ok",
+        "app": "TaskPilot AI",
+        "gemini_mode": "REAL MODE" if real_ai else "DEMO MODE",
+        "model": MODEL_NAME if real_ai else "demo-fallback"
+    }
+
+
+@app.get("/api/integrations")
+def integrations_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    real_ai = is_real_gemini_enabled()
+    docs_indexed = db.query(Document).filter(Document.user_id == current_user.id).count()
+    tasks_indexed = db.query(Task).filter(Task.user_id == current_user.id).count()
+    ingest_secret_set = bool(os.getenv("INGEST_SECRET", "").strip())
+
+    return {
+        "gemini": {
+            "active": real_ai,
+            "mode": "REAL MODE" if real_ai else "DEMO MODE - not real AI",
+            "model": MODEL_NAME,
+            "details": "Connected via GEMINI_API_KEY in .env" if real_ai else "Add GEMINI_API_KEY in .env to enable live Gemini inference"
+        },
+        "rag": {
+            "active": True,
+            "engine": "scikit-learn TF-IDF + Cosine Similarity",
+            "indexed_documents": docs_indexed,
+            "indexed_tasks": tasks_indexed
+        },
+        "mcp": {
+            "active": True,
+            "server_file": "mcp_server.py",
+            "transport": "stdio (FastMCP)",
+            "tools": ["get_tasks", "add_task"]
+        },
+        "n8n": {
+            "active": True,
+            "outbound_webhook": "POST /webhook/reminder-due",
+            "inbound_webhook": "POST /webhook/ingest",
+            "auth_header": "X-Webhook-Secret",
+            "secret_configured": ingest_secret_set,
+            "gmail_connected": False,
+            "honest_note": "Endpoints are active and ready for n8n HTTP Request nodes. Direct Gmail OAuth is not embedded; connect Gmail via n8n Gmail Trigger -> HTTP Request."
+        }
+    }
 
 
 # --- AUTH & ADMIN ---
@@ -60,8 +129,7 @@ def register(payload: UserRegister, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     is_first_user = db.query(User).count() == 0
-    assigned_role = "admin" if is_first_user else (payload.role if payload.role in ["user", "admin"] else "user")
-
+    assigned_role = "admin" if is_first_user else "user"
     user = User(
         name=payload.name,
         email=payload.email,
@@ -91,19 +159,156 @@ def list_users(admin: User = Depends(get_admin_user), db: Session = Depends(get_
     return db.query(User).all()
 
 
-# --- AI EXTRACTION, SUMMARIZER & MOM ---
+# --- UNIFIED SMART INBOX ANALYSIS (TEXT OR .TXT/.EML FILE) ---
+def _persist_analysis_artifacts(
+    result: UnifiedAnalysisResponse,
+    raw_text: str,
+    user_id: int,
+    db: Session
+) -> UnifiedAnalysisResponse:
+    doc = Document(
+        user_id=user_id,
+        source_type=result.detected_type,
+        title=result.source_ref,
+        content=raw_text,
+        summary=result.summary
+    )
+    db.add(doc)
+
+    if result.is_meeting and result.mom:
+        mom_record = MOM(
+            user_id=user_id,
+            meeting_title=result.mom.meeting_title,
+            meeting_date=result.mom.meeting_date,
+            attendees=json.dumps(result.mom.attendees),
+            agenda=result.mom.agenda,
+            discussion_summary=result.mom.discussion_summary,
+            decisions=json.dumps(result.mom.decisions),
+            action_items=json.dumps([a.model_dump() for a in result.mom.action_items])
+        )
+        db.add(mom_record)
+        db.commit()
+        db.refresh(mom_record)
+        result.mom_id = mom_record.id
+    else:
+        db.commit()
+
+    return result
+
+
+@app.post("/inbox/analyze", response_model=UnifiedAnalysisResponse)
+def unified_inbox_analyze(
+    payload: TextAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    title_hint = payload.title.strip() if payload.title else ""
+    result = analyze_unified_inbox(payload.text, title_hint=title_hint)
+    return _persist_analysis_artifacts(result, payload.text, current_user.id, db)
+
+
+@app.post("/inbox/upload", response_model=UnifiedAnalysisResponse)
+async def unified_inbox_upload(
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    filename = file.filename or "uploaded_note.txt"
+    if not filename.lower().endswith((".txt", ".eml", ".md")):
+        raise HTTPException(status_code=400, detail="Only .txt, .eml, or .md files are supported")
+
+    raw_bytes = await file.read()
+    text = raw_bytes.decode("utf-8", errors="ignore").strip()
+    if len(text) < 5:
+        raise HTTPException(status_code=400, detail="Uploaded file has insufficient text content")
+
+    title_hint = title.strip() or filename
+    result = analyze_unified_inbox(text, title_hint=title_hint)
+    return _persist_analysis_artifacts(result, text, current_user.id, db)
+
+
+# --- INGESTED WEBHOOK QUEUE (FROM N8N / EXTERNAL AUTOMATION) ---
+@app.post("/webhook/ingest", status_code=status.HTTP_201_CREATED)
+def webhook_ingest_endpoint(
+    payload: WebhookIngestRequest,
+    x_webhook_secret: Optional[str] = Header(None),
+    db: Session = Depends(get_db)
+):
+    expected_secret = os.getenv("INGEST_SECRET", "taskpilot_webhook_ingest_secret_2026").strip()
+    if not x_webhook_secret or x_webhook_secret != expected_secret:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Webhook-Secret header")
+
+    first_user = db.query(User).first()
+    if not first_user:
+        raise HTTPException(status_code=400, detail="No registered user found in workspace to receive ingested items")
+
+    analysis = analyze_unified_inbox(payload.content, title_hint=f"[{payload.source}] {payload.subject}")
+    analysis = _persist_analysis_artifacts(analysis, payload.content, first_user.id, db)
+
+    inbox_item = InboxItem(
+        user_id=first_user.id,
+        source=payload.source,
+        subject=payload.subject,
+        content=payload.content,
+        detected_type=analysis.detected_type,
+        summary=analysis.summary,
+        analysis_json=analysis.model_dump_json(),
+        status="Pending review"
+    )
+    db.add(inbox_item)
+    db.commit()
+    db.refresh(inbox_item)
+
+    return {
+        "status": "ingested",
+        "inbox_id": inbox_item.id,
+        "review_status": inbox_item.status,
+        "detected_type": inbox_item.detected_type,
+        "tasks_extracted": len(analysis.tasks),
+        "ai_mode": analysis.ai_mode
+    }
+
+
+@app.get("/inbox/pending", response_model=List[InboxItemOut])
+def get_pending_inbox_items(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    return (
+        db.query(InboxItem)
+        .filter(InboxItem.user_id == current_user.id, InboxItem.status == "Pending review")
+        .order_by(InboxItem.created_at.desc())
+        .all()
+    )
+
+
+@app.put("/inbox/pending/{item_id}/resolve")
+def resolve_pending_inbox_item(
+    item_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    item = db.query(InboxItem).filter(InboxItem.id == item_id, InboxItem.user_id == current_user.id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Inbox item not found")
+    item.status = "Reviewed"
+    db.commit()
+    return {"status": "Reviewed", "id": item.id}
+
+
+# --- LEGACY COMPATIBLE ENDPOINTS ---
 @app.post("/extract", response_model=ExtractionResponse)
 def extract_tasks_endpoint(
     payload: TextAnalyzeRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    result = analyze_and_extract(payload.text, payload.source_type)
-
+    result = analyze_and_extract(payload.text, payload.source_type or "email")
     doc = Document(
         user_id=current_user.id,
-        source_type=payload.source_type,
-        title=payload.title or f"{payload.source_type.capitalize()} Note",
+        source_type=payload.source_type or "email",
+        title=payload.title or "Extracted Note",
         content=payload.text,
         summary=result.summary
     )
@@ -118,12 +323,11 @@ def summarize_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    result = summarize_text(payload.text, payload.source_type)
-
+    result = summarize_text(payload.text, payload.source_type or "email")
     doc = Document(
         user_id=current_user.id,
-        source_type=payload.source_type,
-        title=payload.title or f"Summary ({payload.source_type})",
+        source_type=payload.source_type or "email",
+        title=payload.title or "Summarized Note",
         content=payload.text,
         summary=result.summary
     )
@@ -139,7 +343,6 @@ def create_mom_endpoint(
     db: Session = Depends(get_db)
 ):
     result = generate_mom(payload.text, payload.title or "Meeting Notes")
-
     mom_record = MOM(
         user_id=current_user.id,
         meeting_title=result.meeting_title,
@@ -150,18 +353,9 @@ def create_mom_endpoint(
         decisions=json.dumps(result.decisions),
         action_items=json.dumps([item.model_dump() for item in result.action_items])
     )
-    doc = Document(
-        user_id=current_user.id,
-        source_type="transcript",
-        title=result.meeting_title,
-        content=payload.text,
-        summary=result.discussion_summary
-    )
     db.add(mom_record)
-    db.add(doc)
     db.commit()
     db.refresh(mom_record)
-
     result.id = mom_record.id
     return result
 
@@ -248,6 +442,7 @@ def create_task(
         description=payload.description,
         priority=payload.priority if payload.priority in valid_priorities else "Medium",
         status=payload.status if payload.status in ["To Do", "In Progress", "Done"] else "To Do",
+        category=payload.category or "General",
         deadline=payload.deadline or None,
         assignee=payload.assignee or None,
         source_ref=payload.source_ref or "Manual Entry"
@@ -300,6 +495,10 @@ def dashboard_stats(
 ):
     tasks = db.query(Task).filter(Task.user_id == current_user.id).all()
     docs_count = db.query(Document).filter(Document.user_id == current_user.id).count()
+    pending_inbox = db.query(InboxItem).filter(
+        InboxItem.user_id == current_user.id,
+        InboxItem.status == "Pending review"
+    ).count()
     today = datetime.now().strftime("%Y-%m-%d")
 
     return {
@@ -309,7 +508,8 @@ def dashboard_stats(
         "done": sum(1 for t in tasks if t.status == "Done"),
         "due_today": sum(1 for t in tasks if t.status != "Done" and t.deadline == today),
         "overdue": sum(1 for t in tasks if t.status != "Done" and t.deadline and t.deadline < today),
-        "docs_processed": docs_count
+        "docs_processed": docs_count,
+        "pending_inbox": pending_inbox
     }
 
 
@@ -357,7 +557,6 @@ def get_reminders(
 
 @app.post("/webhook/reminder-due")
 def n8n_reminder_webhook(db: Session = Depends(get_db)):
-    """Webhook endpoint triggered by n8n Schedule + HTTP Request nodes."""
     today = datetime.now().strftime("%Y-%m-%d")
     tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
 
