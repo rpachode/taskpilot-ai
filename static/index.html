@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskPilot AI — From scattered conversations to organized action</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            navy: { 950: '#090d1f', 900: '#0f1633', 800: '#172047', 700: '#212d61' },
+            lavender: { 300: '#c4b5fd', 400: '#a78bfa', 500: '#8b5cf6', 600: '#7c3aed' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass-dark { background: rgba(23, 32, 71, 0.72); backdrop-filter: blur(14px); border: 1px solid rgba(167, 139, 250, 0.16); }
+    .glass-light { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(14px); border: 1px solid rgba(99, 102, 241, 0.15); }
+    .fade-in { animation: fadeIn 0.25s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .kanban-col { min-height: 360px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-navy-950 dark:text-slate-100 transition-colors duration-200 min-h-screen">
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+  <!-- AUTH SCREEN -->
+  <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-navy-950 via-indigo-950 to-purple-950">
+    <div class="w-full max-w-md glass-dark rounded-2xl p-8 shadow-2xl text-white fade-in">
+      <div class="flex items-center gap-3 mb-2">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-lavender-400 flex items-center justify-center font-extrabold text-lg shadow-lg">TP</div>
+        <div>
+          <h1 class="text-2xl font-extrabold tracking-tight">TaskPilot AI</h1>
+          <p class="text-xs text-lavender-300">From scattered conversations to organized action.</p>
+        </div>
+      </div>
+
+      <div class="flex gap-2 my-6 bg-navy-950/70 p-1 rounded-xl">
+        <button id="tab-login" onclick="switchAuthTab('login')" class="flex-1 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white transition">Sign In</button>
+        <button id="tab-register" onclick="switchAuthTab('register')" class="flex-1 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">Create Account</button>
+      </div>
+
+      <form id="auth-form" onsubmit="handleAuth(event)" class="space-y-4">
+        <div id="name-field" class="hidden">
+          <label class="block text-xs font-medium text-lavender-300 mb-1">Full Name</label>
+          <input id="auth-name" type="text" placeholder="Rasika Pachode" class="w-full px-3.5 py-2.5 rounded-xl bg-navy-900/90 border border-indigo-500/30 text-white text-sm focus:outline-none focus:border-lavender-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-lavender-300 mb-1">Email Address</label>
+          <input id="auth-email" type="email" required placeholder="rasika@example.com" class="w-full px-3.5 py-2.5 rounded-xl bg-navy-900/90 border border-indigo-500/30 text-white text-sm focus:outline-none focus:border-lavender-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-lavender-300 mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl bg-navy-900/90 border border-indigo-500/30 text-white text-sm focus:outline-none focus:border-lavender-400" />
+        </div>
+        <button type="submit" id="auth-submit-btn" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 hover:from-indigo-500 hover:to-lavender-400 font-semibold text-sm shadow-lg transition">Sign In to Workspace</button>
+      </form>
+      <p class="text-[11px] text-slate-400 mt-4 text-center">First registered account automatically receives <span class="text-lavender-300 font-semibold">Admin</span> privileges.</p>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="app-shell" class="hidden min-h-screen flex">
+    <!-- SIDEBAR -->
+    <aside class="w-64 shrink-0 bg-navy-900 text-slate-200 flex flex-col justify-between border-r border-indigo-500/20">
+      <div>
+        <div class="p-5 border-b border-indigo-500/20 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-lavender-400 flex items-center justify-center font-extrabold text-white shadow">TP</div>
+          <div>
+            <div class="font-bold text-white leading-tight">TaskPilot AI</div>
+            <div class="text-[10px] text-lavender-300">AI Action Workspace</div>
+          </div>
+        </div>
+
+        <nav class="p-3 space-y-1 text-sm font-medium">
+          <button onclick="navigate('dashboard')" data-nav="dashboard" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-600/90 text-white">
+            <span>📊</span> Dashboard
+          </button>
+          <button onclick="navigate('extract')" data-nav="extract" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>⚡</span> Smart Extract
+          </button>
+          <button onclick="navigate('summarize')" data-nav="summarize" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>📝</span> Summarizer
+          </button>
+          <button onclick="navigate('mom')" data-nav="mom" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>📋</span> MOM Generator
+          </button>
+          <button onclick="navigate('tasks')" data-nav="tasks" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>✅</span> Tasks Board
+          </button>
+          <button onclick="navigate('ask')" data-nav="ask" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>🧠</span> Ask AI (RAG)
+          </button>
+          <button id="nav-admin-btn" onclick="navigate('admin')" data-nav="admin" class="nav-btn hidden w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800">
+            <span>🛡️</span> Admin Panel
+          </button>
+        </nav>
+      </div>
+
+      <div class="p-4 border-t border-indigo-500/20">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <div id="sidebar-user-name" class="text-sm font-semibold text-white">User</div>
+            <div id="sidebar-user-role" class="text-[11px] uppercase tracking-wider text-lavender-300">user</div>
+          </div>
+          <button onclick="logout()" class="text-xs px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30">Logout</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENT AREA -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- TOPBAR -->
+      <header class="h-16 px-6 border-b border-slate-200 dark:border-indigo-500/20 flex items-center justify-between bg-white/80 dark:bg-navy-900/80 backdrop-blur">
+        <div>
+          <h2 id="page-title" class="text-lg font-bold">Dashboard</h2>
+          <p class="text-xs text-slate-500 dark:text-lavender-300">From scattered conversations to organized action.</p>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- NOTIFICATION BELL -->
+          <div class="relative">
+            <button onclick="toggleRemindersDropdown()" class="relative p-2 rounded-xl bg-slate-100 dark:bg-navy-800 hover:ring-2 ring-lavender-400 transition">
+              <span>🔔</span>
+              <span id="reminder-badge" class="hidden absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+            </button>
+            <div id="reminders-dropdown" class="hidden absolute right-0 mt-2 w-80 rounded-2xl shadow-2xl p-4 z-40 glass-light dark:glass-dark">
+              <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-indigo-500/20">
+                <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-lavender-300">Deadline Alerts (24h & Overdue)</span>
+                <button onclick="loadReminders(true)" class="text-[11px] underline">Refresh</button>
+              </div>
+              <div id="reminders-list" class="space-y-2 max-h-64 overflow-y-auto text-xs">
+                <p class="text-slate-400">No urgent deadlines.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- DARK/LIGHT TOGGLE -->
+          <button onclick="toggleTheme()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-navy-800 dark:text-lavender-300 hover:opacity-90 transition">
+            🌓 Theme
+          </button>
+        </div>
+      </header>
+
+      <!-- MAIN VIEWS -->
+      <main class="p-6 flex-1 overflow-y-auto space-y-6">
+
+        <!-- 1. DASHBOARD VIEW -->
+        <section id="view-dashboard" class="view-section space-y-6 fade-in">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-5 rounded-2xl glass-light dark:glass-dark shadow-sm">
+              <div class="text-xs font-medium text-slate-500 dark:text-lavender-300">Total Tasks</div>
+              <div id="stat-total" class="text-3xl font-extrabold mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-1">Live SQLite database count</div>
+            </div>
+            <div class="p-5 rounded-2xl glass-light dark:glass-dark shadow-sm">
+              <div class="text-xs font-medium text-amber-500">Due Today</div>
+              <div id="stat-today" class="text-3xl font-extrabold mt-1 text-amber-500">0</div>
+              <div class="text-[11px] text-slate-400 mt-1">Action needed before midnight</div>
+            </div>
+            <div class="p-5 rounded-2xl glass-light dark:glass-dark shadow-sm">
+              <div class="text-xs font-medium text-rose-500">Overdue Tasks</div>
+              <div id="stat-overdue" class="text-3xl font-extrabold mt-1 text-rose-500">0</div>
+              <div class="text-[11px] text-slate-400 mt-1">Past deadline & incomplete</div>
+            </div>
+            <div class="p-5 rounded-2xl glass-light dark:glass-dark shadow-sm">
+              <div class="text-xs font-medium text-emerald-500">Completed</div>
+              <div id="stat-done" class="text-3xl font-extrabold mt-1 text-emerald-500">0</div>
+              <div id="stat-docs" class="text-[11px] text-slate-400 mt-1">0 documents analyzed</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="lg:col-span-2 p-6 rounded-2xl glass-light dark:glass-dark">
+              <h3 class="font-bold text-sm mb-4">Task Completion Breakdown</h3>
+              <div class="h-64"><canvas id="tasksChart"></canvas></div>
+            </div>
+            <div class="p-6 rounded-2xl glass-light dark:glass-dark flex flex-col justify-between">
+              <div>
+                <h3 class="font-bold text-sm mb-2">Quick Actions</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Turn raw messages into reviewed, deadline-tracked tasks.</p>
+                <div class="space-y-2.5">
+                  <button onclick="navigate('extract')" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white text-xs font-semibold text-left">⚡ Extract Tasks from Email / Chat</button>
+                  <button onclick="navigate('mom')" class="w-full py-2.5 px-4 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-lavender-300 text-xs font-semibold text-left">📋 Generate Minutes of Meeting</button>
+                  <button onclick="navigate('ask')" class="w-full py-2.5 px-4 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-lavender-300 text-xs font-semibold text-left">🧠 Query Workspace Notes (RAG)</button>
+                </div>
+              </div>
+              <div class="mt-6 p-3 rounded-xl bg-indigo-500/10 text-[11px] text-indigo-700 dark:text-lavender-300">
+                All extracted tasks require your explicit checkbox approval before saving.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. SMART EXTRACT VIEW -->
+        <section id="view-extract" class="view-section hidden space-y-6 fade-in">
+          <div class="p-6 rounded-2xl glass-light dark:glass-dark space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-bold text-base">AI Task & Deadline Extractor</h3>
+              <button onclick="loadSampleEmail()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-lavender-500/20 text-indigo-700 dark:text-lavender-300 hover:bg-lavender-500/30">
+                ✨ Load Sample Email
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-medium mb-1">Source Channel</label>
+                <select id="extract-type" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm">
+                  <option value="email">Email</option>
+                  <option value="message">WhatsApp / Slack Message</option>
+                  <option value="transcript">Meeting Notes</option>
+                </select>
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-xs font-medium mb-1">Source Reference Title (saved with every task)</label>
+                <input id="extract-title" type="text" placeholder="e.g., Client Sprint Sync Email - Dec 12" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium mb-1">Paste Conversation, Email, or Notes</label>
+              <textarea id="extract-text" rows="6" placeholder="Paste email or message content here..." class="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm focus:outline-none focus:border-lavender-400"></textarea>
+            </div>
+
+            <button id="extract-btn" onclick="runExtraction()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white font-semibold text-sm shadow hover:opacity-95 transition">
+              ⚡ Analyze & Extract Tasks
+            </button>
+          </div>
+
+          <!-- EXTRACTION REVIEW & APPROVAL PANEL -->
+          <div id="extract-results" class="hidden p-6 rounded-2xl glass-light dark:glass-dark space-y-5 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-indigo-500/20 pb-3">
+              <div>
+                <h4 class="font-bold text-base">Review & Approve Extracted Tasks</h4>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Edit fields if needed and check the boxes to save approved tasks to your database.</p>
+              </div>
+              <span id="extract-mode-badge" class="px-3 py-1 rounded-full text-xs font-bold"></span>
+            </div>
+
+            <div class="p-4 rounded-xl bg-indigo-500/10 space-y-2">
+              <div class="text-xs font-bold uppercase text-indigo-600 dark:text-lavender-300">Executive Summary</div>
+              <p id="extract-summary" class="text-sm"></p>
+              <ul id="extract-key-info" class="list-disc list-inside text-xs text-slate-600 dark:text-slate-300 space-y-1 pt-1"></ul>
+            </div>
+
+            <div id="extracted-tasks-review-list" class="space-y-3"></div>
+
+            <div class="flex justify-end gap-3 pt-2">
+              <button onclick="approveSelectedTasks()" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm shadow">
+                ✅ Approve & Save Selected Tasks
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. SUMMARIZER VIEW -->
+        <section id="view-summarize" class="view-section hidden space-y-6 fade-in">
+          <div class="p-6 rounded-2xl glass-light dark:glass-dark space-y-4">
+            <h3 class="font-bold text-base">Email & Thread Summarizer</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <select id="sum-type" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm">
+                <option value="email">Email Thread</option>
+                <option value="message">Chat Messages</option>
+              </select>
+              <input id="sum-title" type="text" placeholder="Document Title (optional)" class="md:col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+            </div>
+            <textarea id="sum-text" rows="6" placeholder="Paste long email thread or chat log..." class="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm"></textarea>
+            <button id="sum-btn" onclick="runSummarizer()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white font-semibold text-sm">
+              📝 Summarize Content
+            </button>
+          </div>
+
+          <div id="sum-result" class="hidden p-6 rounded-2xl glass-light dark:glass-dark space-y-3 fade-in">
+            <div class="flex items-center justify-between">
+              <span id="sum-sentiment" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-400"></span>
+              <span id="sum-mode-badge" class="px-3 py-1 rounded-full text-xs font-bold"></span>
+            </div>
+            <p id="sum-output" class="text-sm leading-relaxed"></p>
+            <ul id="sum-bullets" class="list-disc list-inside text-xs space-y-1.5 text-slate-600 dark:text-slate-300"></ul>
+          </div>
+        </section>
+
+        <!-- 4. MOM GENERATOR VIEW -->
+        <section id="view-mom" class="view-section hidden space-y-6 fade-in">
+          <div class="p-6 rounded-2xl glass-light dark:glass-dark space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-base">Minutes of Meeting (MOM) Generator</h3>
+              <button onclick="loadSampleMeeting()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-lavender-500/20 text-indigo-700 dark:text-lavender-300">
+                ✨ Load Sample Transcript
+              </button>
+            </div>
+            <input id="mom-title" type="text" placeholder="Meeting Title (e.g., Weekly Architecture Review)" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+            <textarea id="mom-text" rows="6" placeholder="Paste raw meeting transcript or rough notes..." class="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm"></textarea>
+            <button id="mom-btn" onclick="runMOM()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white font-semibold text-sm">
+              📋 Generate Structured MOM
+            </button>
+          </div>
+
+          <div id="mom-result" class="hidden p-6 rounded-2xl glass-light dark:glass-dark space-y-4 fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-indigo-500/20 pb-3">
+              <div>
+                <h4 id="mom-res-title" class="font-extrabold text-lg"></h4>
+                <p id="mom-res-meta" class="text-xs text-slate-400"></p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="mom-mode-badge" class="px-3 py-1 rounded-full text-xs font-bold"></span>
+                <button id="mom-export-btn" onclick="exportMOMDocx()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">
+                  ⬇️ Download .DOCX
+                </button>
+              </div>
+            </div>
+            <div>
+              <div class="text-xs font-bold uppercase text-lavender-400 mb-1">Agenda</div>
+              <p id="mom-res-agenda" class="text-sm"></p>
+            </div>
+            <div>
+              <div class="text-xs font-bold uppercase text-lavender-400 mb-1">Discussion Summary</div>
+              <p id="mom-res-summary" class="text-sm"></p>
+            </div>
+            <div>
+              <div class="text-xs font-bold uppercase text-lavender-400 mb-1">Key Decisions</div>
+              <ul id="mom-res-decisions" class="list-disc list-inside text-sm space-y-1"></ul>
+            </div>
+            <div>
+              <div class="text-xs font-bold uppercase text-lavender-400 mb-1">Action Items</div>
+              <div id="mom-res-actions" class="space-y-2"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. SMART TASKS KANBAN BOARD -->
+        <section id="view-tasks" class="view-section hidden space-y-5 fade-in">
+          <div class="p-4 rounded-2xl glass-light dark:glass-dark flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="task-search" oninput="loadTasks()" type="text" placeholder="🔍 Search tasks..." class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-xs" />
+              <select id="task-filter-priority" onchange="loadTasks()" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-xs">
+                <option value="">All Priorities</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <button onclick="openNewTaskModal()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white text-xs font-semibold">
+              + New Manual Task
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <!-- TO DO -->
+            <div ondragover="allowDrop(event)" ondrop="dropTask(event, 'To Do')" class="p-4 rounded-2xl glass-light dark:glass-dark kanban-col">
+              <div class="flex items-center justify-between mb-3">
+                <span class="font-bold text-sm text-indigo-500 dark:text-lavender-300">📌 To Do</span>
+                <span id="count-todo" class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20">0</span>
+              </div>
+              <div id="col-todo" class="space-y-3"></div>
+            </div>
+
+            <!-- IN PROGRESS -->
+            <div ondragover="allowDrop(event)" ondrop="dropTask(event, 'In Progress')" class="p-4 rounded-2xl glass-light dark:glass-dark kanban-col">
+              <div class="flex items-center justify-between mb-3">
+                <span class="font-bold text-sm text-amber-500">⚙️ In Progress</span>
+                <span id="count-progress" class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20">0</span>
+              </div>
+              <div id="col-progress" class="space-y-3"></div>
+            </div>
+
+            <!-- DONE -->
+            <div ondragover="allowDrop(event)" ondrop="dropTask(event, 'Done')" class="p-4 rounded-2xl glass-light dark:glass-dark kanban-col">
+              <div class="flex items-center justify-between mb-3">
+                <span class="font-bold text-sm text-emerald-500">✅ Done</span>
+                <span id="count-done" class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20">0</span>
+              </div>
+              <div id="col-done" class="space-y-3"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. ASK AI (RAG) VIEW -->
+        <section id="view-ask" class="view-section hidden space-y-6 fade-in">
+          <div class="p-6 rounded-2xl glass-light dark:glass-dark space-y-4">
+            <h3 class="font-bold text-base">Ask Your Workspace Notes (TF-IDF RAG)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Retrieves relevant emails, meeting transcripts, and tasks using TF-IDF cosine similarity before answering.</p>
+            <div class="flex gap-2">
+              <input id="rag-question" type="text" placeholder="e.g., What did the client say about the deadline?" class="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" onkeydown="if(event.key==='Enter') runAskRAG()" />
+              <button onclick="runAskRAG()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-lavender-500 text-white font-semibold text-sm">Ask</button>
+            </div>
+          </div>
+
+          <div id="rag-result" class="hidden p-6 rounded-2xl glass-light dark:glass-dark space-y-4 fade-in">
+            <div class="text-xs font-bold uppercase text-lavender-400">Grounded Answer</div>
+            <p id="rag-answer" class="text-sm leading-relaxed"></p>
+            <div class="text-xs font-bold uppercase text-slate-400 pt-2">Retrieved Sources</div>
+            <div id="rag-sources" class="space-y-2"></div>
+          </div>
+        </section>
+
+        <!-- 7. ADMIN PANEL -->
+        <section id="view-admin" class="view-section hidden space-y-4 fade-in">
+          <div class="p-6 rounded-2xl glass-light dark:glass-dark">
+            <h3 class="font-bold text-base mb-4">Registered Workspace Users (Admin Only)</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="text-xs uppercase text-slate-400 border-b border-slate-200 dark:border-indigo-500/20">
+                  <tr><th class="py-2">ID</th><th class="py-2">Name</th><th class="py-2">Email</th><th class="py-2">Role</th></tr>
+                </thead>
+                <tbody id="admin-users-tbody" class="divide-y divide-slate-200 dark:divide-indigo-500/10"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL FOR ADDING/EDITING TASK -->
+  <div id="task-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl glass-light dark:glass-dark p-6 space-y-4 shadow-2xl">
+      <h3 id="modal-heading" class="font-bold text-base">Create Task</h3>
+      <input type="hidden" id="modal-task-id" />
+      <div>
+        <label class="block text-xs font-medium mb-1">Task Title</label>
+        <input id="modal-title" type="text" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium mb-1">Description</label>
+        <textarea id="modal-desc" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm"></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium mb-1">Priority</label>
+          <select id="modal-priority" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm">
+            <option value="Critical">Critical</option>
+            <option value="High">High</option>
+            <option value="Medium" selected>Medium</option>
+            <option value="Low">Low</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium mb-1">Status</label>
+          <select id="modal-status" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm">
+            <option value="To Do">To Do</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Done">Done</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium mb-1">Deadline (optional)</label>
+          <input id="modal-deadline" type="date" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium mb-1">Owner / Assignee</label>
+          <input id="modal-assignee" type="text" placeholder="Needs confirmation" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-navy-900 border border-indigo-500/20 text-sm" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeTaskModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-navy-800">Cancel</button>
+        <button onclick="saveTaskModal()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white">Save Task</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  let authMode = 'login';
+  let token = localStorage.getItem('tp_token') || '';
+  let currentUser = JSON.parse(localStorage.getItem('tp_user') || 'null');
+  let extractedDrafts = [];
+  let currentSourceTitle = '';
+  let currentMomId = null;
+  let tasksChartInstance = null;
+
+  function showToast(msg, type = 'info') {
+    const colors = {
+      success: 'bg-emerald-600 text-white',
+      error: 'bg-rose-600 text-white',
+      info: 'bg-indigo-600 text-white'
+    };
+    const el = document.createElement('div');
+    el.className = `px-4 py-3 rounded-xl shadow-lg text-xs font-semibold fade-in ${colors[type] || colors.info}`;
+    el.textContent = msg;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  function toggleTheme() {
+    document.documentElement.classList.toggle('dark');
+  }
+
+  function switchAuthTab(mode) {
+    authMode = mode;
+    document.getElementById('name-field').classList.toggle('hidden', mode === 'login');
+    document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In to Workspace' : 'Create Account';
+    document.getElementById('tab-login').className = mode === 'login'
+      ? 'flex-1 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white transition'
+      : 'flex-1 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition';
+    document.getElementById('tab-register').className = mode === 'register'
+      ? 'flex-1 py-2 rounded-lg text-sm font-semibold bg-indigo-600 text-white transition'
+      : 'flex-1 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition';
+  }
+
+  async function apiFetch(url, options = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      logout();
+      throw new Error('Session expired. Please log in again.');
+    }
+    if (res.status === 204) return null;
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Request failed');
+    return data;
+  }
+
+  async function handleAuth(e) {
+    e.preventDefault();
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+    const name = document.getElementById('auth-name').value.trim() || email.split('@')[0];
+
+    try {
+      const endpoint = authMode === 'login' ? '/auth/login' : '/auth/register';
+      const body = authMode === 'login' ? { email, password } : { name, email, password };
+      const data = await apiFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
+      token = data.access_token;
+      currentUser = data.user;
+      localStorage.setItem('tp_token', token);
+      localStorage.setItem('tp_user', JSON.stringify(currentUser));
+      initApp();
+      showToast(`Welcome, ${currentUser.name}!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function logout() {
+    token = '';
+    currentUser = null;
+    localStorage.removeItem('tp_token');
+    localStorage.removeItem('tp_user');
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('auth-screen').classList.remove('hidden');
+  }
+
+  function initApp() {
+    if (!token || !currentUser) return;
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('app-shell').classList.remove('hidden');
+    document.getElementById('sidebar-user-name').textContent = currentUser.name;
+    document.getElementById('sidebar-user-role').textContent = currentUser.role;
+    if (currentUser.role === 'admin') {
+      document.getElementById('nav-admin-btn').classList.remove('hidden');
+    }
+    navigate('dashboard');
+    loadReminders(false);
+  }
+
+  function navigate(view) {
+    document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+    document.getElementById(`view-${view}`).classList.remove('hidden');
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      const active = btn.dataset.nav === view;
+      btn.className = active
+        ? 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-600/90 text-white'
+        : 'nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-300 hover:bg-navy-800';
+    });
+    const titles = {
+      dashboard: 'Dashboard',
+      extract: 'Smart Extract & Review',
+      summarize: 'Email & Message Summarizer',
+      mom: 'Minutes of Meeting (MOM)',
+      tasks: 'Smart Kanban Board',
+      ask: 'Ask AI (TF-IDF RAG)',
+      admin: 'Admin User Management'
+    };
+    document.getElementById('page-title').textContent = titles[view] || 'TaskPilot AI';
+
+    if (view === 'dashboard') loadDashboard();
+    if (view === 'tasks') loadTasks();
+    if (view === 'admin') loadAdminUsers();
+  }
+
+  async function loadDashboard() {
+    try {
+      const stats = await apiFetch('/dashboard/stats');
+      document.getElementById('stat-total').textContent = stats.total;
+      document.getElementById('stat-today').textContent = stats.due_today;
+      document.getElementById('stat-overdue').textContent = stats.overdue;
+      document.getElementById('stat-done').textContent = stats.done;
+      document.getElementById('stat-docs').textContent = `${stats.docs_processed} documents processed`;
+
+      const ctx = document.getElementById('tasksChart').getContext('2d');
+      if (tasksChartInstance) tasksChartInstance.destroy();
+      tasksChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['To Do', 'In Progress', 'Done', 'Overdue'],
+          datasets: [{
+            label: 'Tasks',
+            data: [stats.todo, stats.in_progress, stats.done, stats.overdue],
+            backgroundColor: ['#6366f1', '#f59e0b', '#10b981', '#f43f5e'],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+      });
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function renderModeBadge(elId, aiMode) {
+    const el = document.getElementById(elId);
+    const isDemo = aiMode !== 'gemini';
+    el.textContent = isDemo ? 'DEMO MODE - not real AI' : '✨ Gemini AI Verified';
+    el.className = isDemo
+      ? 'px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40'
+      : 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+  }
+
+  function loadSampleEmail() {
+    document.getElementById('extract-type').value = 'email';
+    document.getElementById('extract-title').value = 'Client Release Readiness Email - Q4';
+    document.getElementById('extract-text').value =
+      "Hi Team,\n\nAhead of tomorrow's release freeze, please complete these items:\n1. Rasika needs to finalize the FastAPI authentication and database security audit by 2026-12-13 (Critical priority).\n2. Someone from QA must run the full regression test suite and share the report — deadline still needs confirmation.\n3. Update the API documentation before Monday.\n\nThanks,\nProject Manager";
+  }
+
+  async function runExtraction() {
+    const text = document.getElementById('extract-text').value.trim();
+    const source_type = document.getElementById('extract-type').value;
+    const title = document.getElementById('extract-title').value.trim() || `${source_type.toUpperCase()} Note (${new Date().toLocaleDateString()})`;
+    if (text.length < 10) return showToast('Please paste at least 10 characters.', 'error');
+
+    const btn = document.getElementById('extract-btn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Analyzing...';
+
+    try {
+      const data = await apiFetch('/extract', {
+        method: 'POST',
+        body: JSON.stringify({ text, source_type, title })
+      });
+      currentSourceTitle = title;
+      extractedDrafts = data.tasks;
+
+      document.getElementById('extract-results').classList.remove('hidden');
+      renderModeBadge('extract-mode-badge', data.ai_mode);
+      document.getElementById('extract-summary').textContent = data.summary;
+      document.getElementById('extract-key-info').innerHTML = data.key_info.map(i => `<li>${i}</li>`).join('');
+
+      const list = document.getElementById('extracted-tasks-review-list');
+      list.innerHTML = extractedDrafts.map((t, idx) => `
+        <div class="p-4 rounded-xl border border-indigo-500/25 bg-white/50 dark:bg-navy-900/70 space-y-3">
+          <div class="flex items-start gap-3">
+            <input type="checkbox" id="chk-${idx}" checked class="mt-1 w-4 h-4 accent-indigo-600" />
+            <div class="flex-1 grid grid-cols-1 md:grid-cols-12 gap-2.5">
+              <div class="md:col-span-5">
+                <label class="text-[10px] uppercase text-slate-400">Task Title</label>
+                <input id="draft-title-${idx}" type="text" value="${t.title.replace(/"/g, '&quot;')}" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-navy-950 border border-indigo-500/20 text-xs font-semibold" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="text-[10px] uppercase text-slate-400">Priority</label>
+                <select id="draft-prio-${idx}" class="w-full px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-navy-950 border border-indigo-500/20 text-xs">
+                  ${['Critical', 'High', 'Medium', 'Low'].map(p => `<option value="${p}" ${t.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+                </select>
+              </div>
+              <div class="md:col-span-2">
+                <label class="text-[10px] uppercase text-slate-400">Deadline</label>
+                <input id="draft-date-${idx}" type="date" value="${t.deadline || ''}" class="w-full px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-navy-950 border border-indigo-500/20 text-xs" />
+                ${!t.deadline ? '<span class="text-[10px] text-amber-500">Needs confirmation</span>' : ''}
+              </div>
+              <div class="md:col-span-3">
+                <label class="text-[10px] uppercase text-slate-400">Owner</label>
+                <input id="draft-owner-${idx}" type="text" value="${t.assignee || ''}" placeholder="Needs confirmation" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-navy-950 border border-indigo-500/20 text-xs" />
+                ${!t.assignee ? '<span class="text-[10px] text-amber-500">Needs confirmation</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <div class="pl-7 flex flex-wrap items-center justify-between text-[11px] text-slate-400">
+            <span>📎 Source: <strong>${currentSourceTitle}</strong></span>
+            ${t.missing_info ? `<span class="text-amber-400">⚠️ ${t.missing_info}</span>` : ''}
+          </div>
+        </div>
+      `).join('');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '⚡ Analyze & Extract Tasks';
+    }
+  }
+
+  async function approveSelectedTasks() {
+    let savedCount = 0;
+    for (let i = 0; i < extractedDrafts.length; i++) {
+      const checked = document.getElementById(`chk-${i}`)?.checked;
+      if (!checked) continue;
+      const payload = {
+        title: document.getElementById(`draft-title-${i}`).value.trim(),
+        description: extractedDrafts[i].description || '',
+        priority: document.getElementById(`draft-prio-${i}`).value,
+        status: 'To Do',
+        deadline: document.getElementById(`draft-date-${i}`).value || null,
+        assignee: document.getElementById(`draft-owner-${i}`).value.trim() || null,
+        source_ref: currentSourceTitle
+      };
+      if (!payload.title) continue;
+      await apiFetch('/tasks', { method: 'POST', body: JSON.stringify(payload) });
+      savedCount++;
+    }
+    showToast(`Approved & saved ${savedCount} task(s) to database!`, 'success');
+    loadReminders(false);
+    navigate('tasks');
+  }
+
+  async function runSummarizer() {
+    const text = document.getElementById('sum-text').value.trim();
+    const source_type = document.getElementById('sum-type').value;
+    const title = document.getElementById('sum-title').value.trim() || 'Summarized Note';
+    if (text.length < 10) return showToast('Enter at least 10 characters to summarize.', 'error');
+
+    try {
+      const data = await apiFetch('/summarize', {
+        method: 'POST',
+        body: JSON.stringify({ text, source_type, title })
+      });
+      document.getElementById('sum-result').classList.remove('hidden');
+      document.getElementById('sum-sentiment').textContent = data.sentiment;
+      renderModeBadge('sum-mode-badge', data.ai_mode);
+      document.getElementById('sum-output').textContent = data.summary;
+      document.getElementById('sum-bullets').innerHTML = data.bullet_points.map(b => `<li>${b}</li>`).join('');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function loadSampleMeeting() {
+    document.getElementById('mom-title').value = 'TaskPilot AI Sprint Review';
+    document.getElementById('mom-text').value =
+      "Attendees: Rasika, Prof. Sharma, Anushri.\nAgenda: Finalize TaskPilot AI architecture and live demo plan.\nDiscussion: Rasika demonstrated the FastAPI backend and SQLite schema. Prof. Sharma emphasized that extracted tasks must require user confirmation before saving. Anushri suggested adding a DOCX export for meeting minutes.\nDecisions: Agreed to enforce human-in-the-loop approval and clearly label demo fallback mode.\nAction Items: Rasika will complete the pytest test suite by 2026-12-14. Anushri will review the README documentation.";
+  }
+
+  async function runMOM() {
+    const text = document.getElementById('mom-text').value.trim();
+    const title = document.getElementById('mom-title').value.trim() || 'Project Meeting';
+    if (text.length < 10) return showToast('Paste meeting notes first.', 'error');
+
+    try {
+      const data = await apiFetch('/mom', {
+        method: 'POST',
+        body: JSON.stringify({ text, source_type: 'transcript', title })
+      });
+      currentMomId = data.id;
+      document.getElementById('mom-result').classList.remove('hidden');
+      document.getElementById('mom-res-title').textContent = data.meeting_title;
+      document.getElementById('mom-res-meta').textContent = `Date: ${data.meeting_date || 'Needs confirmation'} | Attendees: ${(data.attendees || []).join(', ') || 'Needs confirmation'}`;
+      renderModeBadge('mom-mode-badge', data.ai_mode);
+      document.getElementById('mom-res-agenda').textContent = data.agenda;
+      document.getElementById('mom-res-summary').textContent = data.discussion_summary;
+      document.getElementById('mom-res-decisions').innerHTML = data.decisions.map(d => `<li>${d}</li>`).join('');
+      document.getElementById('mom-res-actions').innerHTML = data.action_items.map(a => `
+        <div class="p-2.5 rounded-xl bg-indigo-500/10 text-xs flex justify-between">
+          <span class="font-semibold">${a.task}</span>
+          <span class="text-slate-400">Owner: ${a.owner || 'Needs confirmation'} | Due: ${a.deadline || 'Needs confirmation'}</span>
+        </div>
+      `).join('');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function exportMOMDocx() {
+    if (!currentMomId) return;
+    try {
+      const res = await fetch(`/mom/${currentMomId}/export`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `TaskPilot_MOM_${currentMomId}.docx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('MOM downloaded as .DOCX', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function priorityBadge(p) {
+    const map = {
+      Critical: 'bg-rose-600/20 text-rose-400 border-rose-500/40',
+      High: 'bg-orange-500/20 text-orange-400 border-orange-500/40',
+      Medium: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40',
+      Low: 'bg-slate-500/20 text-slate-400 border-slate-500/40'
+    };
+    return `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${map[p] || map.Medium}">${p}</span>`;
+  }
+
+  async function loadTasks() {
+    const search = document.getElementById('task-search').value.trim();
+    const priority = document.getElementById('task-filter-priority').value;
+    const params = new URLSearchParams();
+    if (search) params.append('search', search);
+    if (priority) params.append('priority', priority);
+
+    try {
+      const tasks = await apiFetch(`/tasks?${params.toString()}`);
+      const cols = { 'To Do': [], 'In Progress': [], 'Done': [] };
+      const today = new Date().toISOString().slice(0, 10);
+
+      tasks.forEach(t => {
+        const isOverdue = t.status !== 'Done' && t.deadline && t.deadline < today;
+        const card = `
+          <div draggable="true" ondragstart="dragTask(event, ${t.id})" class="p-3.5 rounded-xl bg-white dark:bg-navy-900 border ${isOverdue ? 'border-rose-500/60' : 'border-indigo-500/20'} shadow-sm space-y-2 cursor-grab">
+            <div class="flex items-start justify-between gap-2">
+              <span class="font-semibold text-xs ${t.status === 'Done' ? 'line-through opacity-60' : ''}">${t.title}</span>
+              ${priorityBadge(t.priority)}
+            </div>
+            ${t.description ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">${t.description}</p>` : ''}
+            <div class="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+              <span class="${isOverdue ? 'text-rose-400 font-bold' : ''}">📅 ${t.deadline || 'Needs confirmation'} ${isOverdue ? '(OVERDUE)' : ''}</span>
+              <span>👤 ${t.assignee || 'Needs confirmation'}</span>
+            </div>
+            <div class="text-[10px] text-indigo-400 truncate">📎 ${t.source_ref || 'Manual Entry'}</div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-indigo-500/10 text-[11px]">
+              <div class="space-x-2">
+                ${t.status !== 'Done' ? `<button onclick="quickComplete(${t.id})" class="text-emerald-400 hover:underline">✓ Complete</button>` : ''}
+                <button onclick='openEditTaskModal(${JSON.stringify(t)})' class="text-lavender-400 hover:underline">Edit</button>
+              </div>
+              <button onclick="deleteTask(${t.id})" class="text-rose-400 hover:underline">Delete</button>
+            </div>
+          </div>
+        `;
+        (cols[t.status] || cols['To Do']).push(card);
+      });
+
+      document.getElementById('col-todo').innerHTML = cols['To Do'].join('') || '<p class="text-xs text-slate-400">No tasks</p>';
+      document.getElementById('col-progress').innerHTML = cols['In Progress'].join('') || '<p class="text-xs text-slate-400">No tasks</p>';
+      document.getElementById('col-done').innerHTML = cols['Done'].join('') || '<p class="text-xs text-slate-400">No tasks</p>';
+
+      document.getElementById('count-todo').textContent = cols['To Do'].length;
+      document.getElementById('count-progress').textContent = cols['In Progress'].length;
+      document.getElementById('count-done').textContent = cols['Done'].length;
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function dragTask(ev, id) { ev.dataTransfer.setData('text/plain', id); }
+  function allowDrop(ev) { ev.preventDefault(); }
+  async function dropTask(ev, newStatus) {
+    ev.preventDefault();
+    const id = ev.dataTransfer.getData('text/plain');
+    if (!id) return;
+    await apiFetch(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify({ status: newStatus }) });
+    loadTasks();
+    loadReminders(false);
+    showToast(`Moved task to ${newStatus}`, 'success');
+  }
+
+  async function quickComplete(id) {
+    await apiFetch(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify({ status: 'Done' }) });
+    loadTasks();
+    loadReminders(false);
+    showToast('Task marked completed!', 'success');
+  }
+
+  async function deleteTask(id) {
+    await apiFetch(`/tasks/${id}`, { method: 'DELETE' });
+    loadTasks();
+    loadReminders(false);
+    showToast('Task deleted', 'info');
+  }
+
+  function openNewTaskModal() {
+    document.getElementById('modal-heading').textContent = 'Create Task';
+    document.getElementById('modal-task-id').value = '';
+    document.getElementById('modal-title').value = '';
+    document.getElementById('modal-desc').value = '';
+    document.getElementById('modal-priority').value = 'Medium';
+    document.getElementById('modal-status').value = 'To Do';
+    document.getElementById('modal-deadline').value = '';
+    document.getElementById('modal-assignee').value = '';
+    document.getElementById('task-modal').classList.remove('hidden');
+  }
+
+  function openEditTaskModal(t) {
+    document.getElementById('modal-heading').textContent = 'Edit Task';
+    document.getElementById('modal-task-id').value = t.id;
+    document.getElementById('modal-title').value = t.title;
+    document.getElementById('modal-desc').value = t.description || '';
+    document.getElementById('modal-priority').value = t.priority;
+    document.getElementById('modal-status').value = t.status;
+    document.getElementById('modal-deadline').value = t.deadline || '';
+    document.getElementById('modal-assignee').value = t.assignee || '';
+    document.getElementById('task-modal').classList.remove('hidden');
+  }
+
+  function closeTaskModal() { document.getElementById('task-modal').classList.add('hidden'); }
+
+  async function saveTaskModal() {
+    const id = document.getElementById('modal-task-id').value;
+    const payload = {
+      title: document.getElementById('modal-title').value.trim(),
+      description: document.getElementById('modal-desc').value.trim(),
+      priority: document.getElementById('modal-priority').value,
+      status: document.getElementById('modal-status').value,
+      deadline: document.getElementById('modal-deadline').value || null,
+      assignee: document.getElementById('modal-assignee').value.trim() || null
+    };
+    if (!payload.title) return showToast('Title is required.', 'error');
+
+    if (id) {
+      await apiFetch(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      showToast('Task updated!', 'success');
+    } else {
+      payload.source_ref = 'Manual Entry';
+      await apiFetch('/tasks', { method: 'POST', body: JSON.stringify(payload) });
+      showToast('Task created!', 'success');
+    }
+    closeTaskModal();
+    loadTasks();
+    loadReminders(false);
+  }
+
+  function toggleRemindersDropdown() {
+    document.getElementById('reminders-dropdown').classList.toggle('hidden');
+  }
+
+  async function loadReminders(notifyToast = false) {
+    try {
+      const data = await apiFetch('/reminders');
+      const badge = document.getElementById('reminder-badge');
+      if (data.count > 0) {
+        badge.textContent = data.count;
+        badge.classList.remove('hidden');
+        if (notifyToast) showToast(`You have ${data.count} urgent deadline alert(s)!`, 'info');
+      } else {
+        badge.classList.add('hidden');
+      }
+      const all = [...data.overdue, ...data.due_soon];
+      document.getElementById('reminders-list').innerHTML = all.length
+        ? all.map(r => `
+            <div class="p-2 rounded-lg ${r.alert_type === 'Overdue' ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-300'}">
+              <div class="font-bold">${r.title}</div>
+              <div class="text-[10px]">${r.alert_type} • Due ${r.deadline} • ${r.priority}</div>
+            </div>
+          `).join('')
+        : '<p class="text-slate-400">No tasks due within 24 hours.</p>';
+    } catch (_) {}
+  }
+
+  async function runAskRAG() {
+    const question = document.getElementById('rag-question').value.trim();
+    if (question.length < 3) return showToast('Enter a question.', 'error');
+    try {
+      const data = await apiFetch('/ask', { method: 'POST', body: JSON.stringify({ question }) });
+      document.getElementById('rag-result').classList.remove('hidden');
+      document.getElementById('rag-answer').textContent = data.answer;
+      document.getElementById('rag-sources').innerHTML = data.sources.map(s => `
+        <div class="p-3 rounded-xl bg-indigo-500/10 text-xs">
+          <div class="font-bold text-indigo-400">${s.source} ${s.score !== undefined ? `(Relevance: ${s.score})` : ''}</div>
+          <div class="text-slate-400 mt-0.5">${s.snippet}</div>
+        </div>
+      `).join('');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function loadAdminUsers() {
+    try {
+      const users = await apiFetch('/admin/users');
+      document.getElementById('admin-users-tbody').innerHTML = users.map(u => `
+        <tr>
+          <td class="py-2">${u.id}</td>
+          <td class="py-2 font-medium">${u.name}</td>
+          <td class="py-2 text-slate-400">${u.email}</td>
+          <td class="py-2"><span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs uppercase">${u.role}</span></td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  if (token && currentUser) initApp();
+</script>
+</body>
+</html>
